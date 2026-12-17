@@ -97,7 +97,7 @@ class FipsSigner private constructor(
                     var opened: Wire? = null
                     withTimeoutOrNull(deadline - System.currentTimeMillis()) { opened = open() }
                     // An open that finished as the timeout fired is still used; call() then sees no time left.
-                    val wire = opened ?: throw FipsSignerException.Timeout()
+                    val wire = SendTracked(opened ?: throw FipsSignerException.Timeout())
                     val fresh = Nip46Session(wire, clientKey, signerPubkey)
                     val old = session
                     session = fresh
@@ -122,11 +122,23 @@ class FipsSigner private constructor(
 
     private suspend fun call(method: String, params: List<String>): String {
         val deadline = System.currentTimeMillis() + callTimeout.inWholeMilliseconds
-        val s = live(deadline)
-        val left = deadline - System.currentTimeMillis()
-        // Never send a request the app has already given up on: the signer would prompt for it or sign it.
-        if (left <= 0) throw FipsSignerException.Timeout()
-        return s.call(method, params, left.milliseconds)
+        var retried = false
+        while (true) {
+            val s = live(deadline)
+            val left = deadline - System.currentTimeMillis()
+            // Never send a request the app has already given up on: the signer would prompt for it or sign it.
+            if (left <= 0) throw FipsSignerException.Timeout()
+            SendTracked.lastSendFailed.set(false)
+            try {
+                return s.call(method, params, left.milliseconds)
+            } catch (e: FipsSignerException) {
+                // The socket was already gone but the session's reader hadn't seen it yet: the
+                // request never left, so a new stream and one more send can't sign it twice.
+                if (retried || !SendTracked.lastSendFailed.get()) throw e
+                retried = true
+                if (session === s) s.close()
+            }
+        }
     }
 
     /** The user's pubkey, 64 lower-case hex (audit N5). */
@@ -185,6 +197,17 @@ class FipsSigner private constructor(
         /** Every call after connect waits this long. */
         val CALL_TIMEOUT: Duration = 60.seconds
 
+        /**
+         * Both paths' OkHttp setup. The ping makes a silent drop (a NAT or path change with no
+         * FIN, common on cellular) fail the socket within ~15 s, so the next call reopens it
+         * instead of waiting out its timeout on a dead stream.
+         */
+        internal fun httpClient(): OkHttpClient.Builder = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .pingInterval(PING_INTERVAL_S, TimeUnit.SECONDS)
+
+        internal const val PING_INTERVAL_S = 15L
+
         /** Wait after the [failures]-th failed open in a row: 2, 4, 8, 16, 32, then 60 units. */
         internal fun backoffAfter(failures: Int, unit: Duration = 1.seconds): Duration =
             unit * (if (failures >= 6) 60 else 1 shl failures.coerceAtLeast(1))
@@ -224,7 +247,7 @@ class FipsSigner private constructor(
                 else -> {
                     BuiltInEngine.acquire()
                     try {
-                        val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).build()
+                        val client = httpClient().build()
                         connectOver(link, clientKey, wait, onWaking, path, BuiltInEngine::release) {
                             OkHttpWire.open(client, BuiltInEngine.dial(link.node, link.port))
                         }
@@ -243,8 +266,7 @@ class FipsSigner private constructor(
          */
         private fun vpnClient(link: FipsSignerLink): OkHttpClient {
             val want = Bech32.fipsAddress(link.node) ?: throw FipsSignerException.BrokenLink("fips node is not a valid npub")
-            return OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
+            return httpClient()
                 .dns(object : Dns {
                     override fun lookup(hostname: String): List<InetAddress> {
                         val got = Dns.SYSTEM.lookup(hostname)
@@ -286,7 +308,7 @@ class FipsSigner private constructor(
                     delay(1000)
                 }
             }
-            val session = Nip46Session(wire, clientKey, link.signerPubkey)
+            val session = Nip46Session(SendTracked(wire), clientKey, link.signerPubkey)
             try {
                 val left = (deadline - System.currentTimeMillis()).coerceAtLeast(5000)
                 val answer = session.call("connect", listOf(link.signerPubkey, link.secret ?: ""), left.milliseconds, waking)
@@ -299,5 +321,20 @@ class FipsSigner private constructor(
             }
             return FipsSigner(session, link, path, onClose, clientKey.copyOf(), open)
         }
+    }
+}
+
+/**
+ * Records on the calling thread whether this wire's last send left. Nip46Session.call
+ * sends and then throws with no suspension in between, so the flag read right after
+ * the throw belongs to that call.
+ */
+private class SendTracked(private val inner: Wire) : Wire {
+    override val incoming get() = inner.incoming
+    override fun send(text: String): Boolean = inner.send(text).also { lastSendFailed.set(!it) }
+    override fun close() = inner.close()
+
+    companion object {
+        val lastSendFailed: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
     }
 }

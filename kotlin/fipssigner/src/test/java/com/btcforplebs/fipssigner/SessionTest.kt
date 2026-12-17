@@ -351,6 +351,73 @@ class SessionTest {
         s.close()
     }
 
+    /** A door whose socket died without the reader noticing: every send after [deadAfter] sends returns false. */
+    inner class StaleDoor(private val deadAfter: Int) : Wire {
+        val inner = FakeDoor()
+        val sends = AtomicInteger()
+        override val incoming get() = inner.incoming
+        override fun close() = inner.close()
+        override fun send(text: String): Boolean = if (sends.incrementAndGet() > deadAfter) false else inner.send(text)
+    }
+
+    @Test
+    fun aRequestThatNeverLeftIsSentOnceMoreOnANewStream(): Unit = runBlocking<Unit> {
+        val stale = StaleDoor(deadAfter = 3) // REQ, connect, get_public_key
+        val second = FakeDoor()
+        val opens = AtomicInteger()
+        val s = FipsSigner.connectOver(link, clientKey, 5.seconds, null, FipsTransport.BuiltIn, {}) {
+            if (opens.incrementAndGet() == 1) stale else second
+        }
+        s.getPublicKey()
+        val signed = s.signEvent("""{"kind":1,"content":"retry","tags":[],"created_at":1700000003}""")
+        assertTrue(NostrEvent.parse(JSONObject(signed)).verifies())
+        assertEquals(2, opens.get())
+        // The stale socket never carried the request; the new one carried it once.
+        assertEquals(listOf("connect", "get_public_key"), stale.inner.methods)
+        assertEquals(listOf("sign_event"), second.methods)
+        s.close()
+    }
+
+    @Test
+    fun anUnsentRequestIsRetriedOnlyOnce(): Unit = runBlocking<Unit> {
+        val opens = AtomicInteger()
+        val doors = mutableListOf<StaleDoor>()
+        val s = FipsSigner.connectOver(link, clientKey, 5.seconds, null, FipsTransport.BuiltIn, {}) {
+            opens.incrementAndGet()
+            // The first door dies after connect + get_public_key; every later door dies after its REQ.
+            StaleDoor(if (doors.isEmpty()) 3 else 1).also { doors += it }
+        }
+        s.getPublicKey()
+        try {
+            s.signEvent("""{"kind":1,"content":"x","tags":[]}""")
+            fail("signed on dead sockets")
+        } catch (_: FipsSignerException.Unreachable) {
+        }
+        assertEquals(2, opens.get())
+        assertEquals(0, doors.sumOf { it.inner.methods.count { m -> m == "sign_event" } })
+        s.close()
+    }
+
+    @Test
+    fun aRequestThatLeftIsNotRetried(): Unit = runBlocking<Unit> {
+        val door = FakeDoor({ if (it == "sign_event") Tamper.ERROR else Tamper.NONE })
+        val opens = AtomicInteger()
+        val s = FipsSigner.connectOver(link, clientKey, 5.seconds, null, FipsTransport.BuiltIn, {}) { opens.incrementAndGet(); door }
+        try {
+            s.signEvent("""{"kind":1,"content":"x","tags":[]}""")
+            fail()
+        } catch (_: FipsSignerException.Refused) {
+        }
+        assertEquals(1, opens.get())
+        assertEquals(1, door.methods.count { it == "sign_event" })
+        s.close()
+    }
+
+    @Test
+    fun bothClientsPingSoASilentDropIsNoticed() {
+        assertEquals(15_000, FipsSigner.httpClient().build().pingIntervalMillis)
+    }
+
     @Test
     fun afterCloseNothingIsReopened(): Unit = runBlocking<Unit> {
         val opens = AtomicInteger()
