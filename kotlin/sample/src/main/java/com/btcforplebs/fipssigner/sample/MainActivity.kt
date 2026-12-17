@@ -1,6 +1,7 @@
 package com.btcforplebs.fipssigner.sample
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.util.Log
@@ -12,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import com.btcforplebs.fipssigner.FipsSigner
 import com.btcforplebs.fipssigner.FipsSignerException
@@ -27,8 +29,9 @@ import org.json.JSONObject
 import java.security.SecureRandom
 
 /**
- * One screen: paste a FIPS signer link, pick Auto / Built-in / FIPS app,
- * Connect, then Sign a kind 1. Shows the waking hint and every error.
+ * Paste a FIPS signer link, pick Auto / Built-in / FIPS app, Connect, then
+ * Sign a kind 1. Shows the waking hint and every error. Connect is timed
+ * (T_pair, Connect tap to get_public_key answered); Timings has the rest.
  *
  * Debug only, for the emulator check: `--es link <bunker://…>` and
  * `--es test_peer <npub>@<ip:port>` (a peer instead of the public nodes)
@@ -37,7 +40,9 @@ import java.security.SecureRandom
  */
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var signer: FipsSigner? = null
+    private var signer: FipsSigner?
+        get() = SampleApp.signer
+        set(v) { SampleApp.signer = v }
     private lateinit var out: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,9 +59,19 @@ class MainActivity : Activity() {
         val connect = Button(this).apply { text = "Connect" }
         val sign = Button(this).apply { text = "Sign a kind 1" }
         val crypt = Button(this).apply { text = "Encrypt and decrypt a note" }
+        val meet = Switch(this).apply {
+            text = "Meeting node (meet/1), at the next engine start"
+            isChecked = SampleApp.meetOn(application)
+            setOnCheckedChangeListener { _, on ->
+                getSharedPreferences("sample", MODE_PRIVATE).edit().putBoolean("meet", on).apply()
+                (application as SampleApp).applySetup(on)
+            }
+        }
+        val timings = Button(this).apply { text = "Timings" }
+        timings.setOnClickListener { startActivity(Intent(this@MainActivity, TimingsActivity::class.java)) }
         out = TextView(this).apply { setTextIsSelectable(true) }
-        listOf(linkBox, modes, connect, sign, crypt, out).forEach { col.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
-        setContentView(ScrollView(this).apply { addView(col) })
+        listOf(linkBox, modes, meet, connect, sign, crypt, timings, out).forEach { col.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+        setContentFitted(ScrollView(this).apply { addView(col) })
 
         val transport = { when (modes.checkedRadioButtonId) { 2 -> FipsTransport.BuiltIn; 3 -> FipsTransport.Vpn; else -> FipsTransport.Auto } }
         connect.setOnClickListener { scope.launch { doConnect(linkBox.text.toString(), transport()) } }
@@ -67,6 +82,8 @@ class MainActivity : Activity() {
         val auto0 = intent.getStringExtra("link")
         if (debuggable && auto0 != null) {
             intent.getStringExtra("test_peer")?.let { p ->
+                // A loopback run stays off the internet: no meet/1 read.
+                (application as SampleApp).applySetup(false)
                 val (npub, addr) = p.split("@", limit = 2)
                 BuiltInEngine.useTestPeers(this, listOf(npub to addr))
             }
@@ -97,11 +114,13 @@ class MainActivity : Activity() {
             val pk = s.getPublicKey()
             val ms = System.currentTimeMillis() - t0
             show("Connected over ${s.path} in $ms ms. User ${pk.take(8)}…")
+            Timings.record("T_pair", ms, true, "path=${s.path}")
             Log.i(TAG, "RESULT connected path=${s.path} ms=$ms user=${pk.take(8)} saved_has_secret=${s.savedLink.secret != null}")
             true
         } catch (e: FipsSignerException) {
             show(e.message ?: e.toString())
             Log.i(TAG, "RESULT error ${e.javaClass.simpleName}: ${e.message}")
+            Timings.record("T_pair", System.currentTimeMillis() - t0, false, e.javaClass.simpleName)
             false
         }
     }
@@ -146,7 +165,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        signer?.close()
+        // The signer stays open for the Timings screen; closed when the process ends.
         scope.cancel()
         super.onDestroy()
     }
