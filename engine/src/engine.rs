@@ -384,6 +384,13 @@ mod tests {
         assert!(parse_aaaa(0x1234, &a[..20]).is_err(), "truncated");
     }
 
+    /// Same vector as the Kotlin VectorsTest.npubToMeshAddressMatchesTheEngine.
+    #[test]
+    fn the_mesh_address_of_a_seed() {
+        let a = PeerIdentity::from_npub(PUBLIC_SEEDS[0].0).unwrap().address().to_ipv6();
+        assert_eq!(a, "fd72:c592:6d93:9e92:d875:44a6:5c5a:1328".parse::<Ipv6Addr>().unwrap());
+    }
+
     #[test]
     fn dial_before_start_and_bad_input() {
         assert_eq!(dial(PUBLIC_SEEDS[0].0, 80), Err(ERR_NOT_RUNNING));
