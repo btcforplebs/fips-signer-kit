@@ -69,4 +69,18 @@ class NodeKeyStoreTest {
         assertTrue(f.length() >= NodeKeyStore.MIN_SEALED)
         dir.deleteRecursively()
     }
+
+    @Test
+    fun anAliasWithNoKeyThrowsAndMakesNoNewKey() {
+        val k = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 1 }, "AES")
+        var made = 0
+        val create = { made++; javax.crypto.spec.SecretKeySpec(ByteArray(32) { 2 }, "AES") }
+        assertEquals(k, existingOrNew(true, { k }, create))
+        assertEquals(0, made)
+        val e = runCatching { existingOrNew(true, { null }, create) }.exceptionOrNull()
+        assertTrue("$e", e is FipsSignerException.NoMesh)
+        assertEquals(0, made)
+        existingOrNew(false, { null }, create)
+        assertEquals(1, made)
+    }
 }

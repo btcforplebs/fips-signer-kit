@@ -74,11 +74,24 @@ internal class NodeKeyStore(private val file: File, private val seal: KeySeal) {
     }
 }
 
+/**
+ * The Keystore key under an alias: the one there, or a new one only when the
+ * alias is absent. An alias that exists but gives no key throws NoMesh;
+ * making a new key would overwrite it and change the npub for good.
+ */
+internal fun existingOrNew(exists: Boolean, get: () -> SecretKey?, create: () -> SecretKey): SecretKey {
+    if (!exists) return create()
+    return get() ?: throw FipsSignerException.NoMesh("the Keystore has the node key's alias but gave no key")
+}
+
 /** AES-GCM with a non-exportable Keystore key. */
 internal class KeystoreSeal(private val alias: String = "fipssigner.node_key") : KeySeal {
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+        return existingOrNew(ks.containsAlias(alias), { ks.getKey(alias, null) as? SecretKey }) { generate() }
+    }
+
+    private fun generate(): SecretKey {
         val gen = KeyGenerator.getInstance("AES", "AndroidKeyStore")
         gen.init(
             android.security.keystore.KeyGenParameterSpec.Builder(
