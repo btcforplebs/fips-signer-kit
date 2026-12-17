@@ -1,7 +1,9 @@
 package com.btcforplebs.fipssigner.engine
 
+import com.btcforplebs.fipssigner.FipsSignerException
 import com.btcforplebs.fipssigner.Keys
 import java.io.File
+import java.io.FileOutputStream
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -12,6 +14,9 @@ import javax.crypto.spec.GCMParameterSpec
 internal interface KeySeal {
     fun seal(plain: ByteArray): ByteArray
     fun open(sealed: ByteArray): ByteArray
+
+    /** True only when [e] from [open] means the sealed key can never be opened again (wrong tag, key invalidated). */
+    fun isPermanent(e: Throwable): Boolean = e is javax.crypto.AEADBadTagException
 }
 
 /**
@@ -21,18 +26,46 @@ internal interface KeySeal {
  * no-backup storage, so it is not copied to another phone by a backup.
  */
 internal class NodeKeyStore(private val file: File, private val seal: KeySeal) {
-    /** The kept key, or a new one (saved first) when there is none or it can't be opened. */
+    /**
+     * The kept key, or a new one (saved first) when there is none or the
+     * kept one can never be opened again (too short, wrong tag, Keystore key
+     * invalidated). Any other error (Keystore busy, I/O) throws NoMesh and
+     * leaves the file alone: a transient error must never change the npub.
+     */
     @Synchronized fun loadOrCreate(): ByteArray {
         if (file.exists()) {
-            val k = runCatching { seal.open(file.readBytes()) }.getOrNull()
-            if (k != null && k.size == 32 && runCatching { Keys.xOnly(k) }.isSuccess) return k
+            val sealed = try {
+                file.readBytes()
+            } catch (e: java.io.IOException) {
+                throw FipsSignerException.NoMesh("could not read the node key (${e.javaClass.simpleName})")
+            }
+            if (sealed.size >= MIN_SEALED) {
+                val k = try {
+                    seal.open(sealed)
+                } catch (e: Exception) {
+                    if (!seal.isPermanent(e)) throw FipsSignerException.NoMesh("could not open the node key (${e.javaClass.simpleName})")
+                    null
+                }
+                if (k != null) {
+                    if (k.size == 32 && runCatching { Keys.xOnly(k) }.isSuccess) return k
+                    k.fill(0)
+                }
+            }
         }
         val k = generateSequence { Keys.randomBytes(32) }.first { runCatching { Keys.xOnly(it) }.isSuccess }
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
-        tmp.writeBytes(seal.seal(k))
-        if (!tmp.renameTo(file)) throw IllegalStateException("could not save the node key")
+        FileOutputStream(tmp).use {
+            it.write(seal.seal(k))
+            it.fd.sync()
+        }
+        if (!tmp.renameTo(file)) throw FipsSignerException.NoMesh("could not save the node key")
         return k
+    }
+
+    companion object {
+        /** 12-byte IV + 1 byte + 16-byte tag: anything shorter is a broken write. */
+        const val MIN_SEALED = 29
     }
 
     /** Forgets the key: the next start makes a new npub. */
@@ -60,6 +93,9 @@ internal class KeystoreSeal(private val alias: String = "fipssigner.node_key") :
         return gen.generateKey()
     }
 
+    override fun isPermanent(e: Throwable): Boolean =
+        e is javax.crypto.AEADBadTagException || e is android.security.keystore.KeyPermanentlyInvalidatedException
+
     override fun seal(plain: ByteArray): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
@@ -67,7 +103,6 @@ internal class KeystoreSeal(private val alias: String = "fipssigner.node_key") :
     }
 
     override fun open(sealed: ByteArray): ByteArray {
-        require(sealed.size > 12 + 16)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed.copyOfRange(0, 12)))
         return c.doFinal(sealed.copyOfRange(12, sealed.size))

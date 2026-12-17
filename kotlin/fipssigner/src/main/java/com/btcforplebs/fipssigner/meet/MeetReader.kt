@@ -73,6 +73,7 @@ class MeetReader(
         )
         val got = ArrayList<JSONObject>()
         var answered = false
+        var bytes = 0
         withTimeoutOrNull(waitMs) {
             for (text in inbox) {
                 val msg = try { JSONArray(text) } catch (_: Exception) { continue }
@@ -81,6 +82,8 @@ class MeetReader(
                         if (msg.optString(1) != sub) continue
                         val o = msg.optJSONObject(2) ?: continue
                         answered = true
+                        bytes += text.length
+                        if (bytes > MAX_RELAY_BYTES) break // a flood of big adverts: keep what came first
                         if (got.size < MAX_EVENTS && checks(o)) got.add(o)
                     }
                     "EOSE" -> if (msg.optString(1) == sub) {
@@ -127,5 +130,8 @@ class MeetReader(
         const val CACHE_MS = 24L * 3600 * 1000
         private const val MAX_FRAME = 65536
         private const val MAX_EVENTS = 5000
+
+        /** Per relay; ~770 real adverts were about 0.5 MB on 2026-12-17. */
+        internal const val MAX_RELAY_BYTES = 1_048_576
     }
 }

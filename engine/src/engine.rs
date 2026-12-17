@@ -100,6 +100,8 @@ struct Running {
     node_thread: std::thread::JoinHandle<()>,
     dials: u64,
     control: Option<std::path::PathBuf>,
+    /// Test peers were named: control may connect to private addresses.
+    allow_private: bool,
 }
 
 static STATE: Mutex<Option<Running>> = Mutex::new(None);
@@ -238,7 +240,7 @@ pub fn start(opts: &Options) -> Result<()> {
             tracing::warn!("fips control socket did not appear");
         }
     }
-    *state = Some(Running { npub, started: Instant::now(), dns, ctl, stack_thread, stop, node_thread, dials: 0, control });
+    *state = Some(Running { npub, started: Instant::now(), dns, ctl, stack_thread, stop, node_thread, dials: 0, control, allow_private: !opts.test_peers.is_empty() });
     Ok(())
 }
 
@@ -271,8 +273,10 @@ pub fn dial(npub: &str, port: u16) -> std::result::Result<String, i32> {
 }
 
 /// Control commands the app may send: list links and peers, add or drop a
-/// meeting node. Everything else (and any connect that is not UDP to a
-/// public IPv4 literal) is refused here, before the socket.
+/// meeting node. Everything else, and any connect that is not UDP to a
+/// public IPv4 literal (docs/MEET.md section 3 blocked list), is refused
+/// here, before the socket. A run with test peers (debuggable apps and the
+/// loopback tests) may also connect to private addresses.
 const CONTROL_ALLOWED: &[&str] = &["show_peers", "show_links", "connect", "disconnect"];
 
 /// One control request (`{"command":…,"params":…}`), answered with the
@@ -290,6 +294,10 @@ pub fn control(command: &str, params: Option<serde_json::Value>) -> std::result:
         if sa.port() == 0 || p.get("transport").and_then(|v| v.as_str()) != Some("udp") {
             return Err(ERR_CONFIG);
         }
+        let allow_private = state().as_ref().is_some_and(|r| r.allow_private);
+        if !allow_private && !public_ipv4(*sa.ip()) {
+            return Err(ERR_CONFIG);
+        }
     }
     let path = {
         let state = state();
@@ -301,6 +309,17 @@ pub fn control(command: &str, params: Option<serde_json::Value>) -> std::result:
         tracing::warn!("fips control {command}: {e:#}");
         ERR_START
     })
+}
+
+/// Not in any docs/MEET.md section 3 blocked range.
+pub fn public_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    const BLOCKED: &[([u8; 4], u32)] = &[
+        ([0, 0, 0, 0], 8), ([10, 0, 0, 0], 8), ([100, 64, 0, 0], 10), ([127, 0, 0, 0], 8),
+        ([169, 254, 0, 0], 16), ([172, 16, 0, 0], 12), ([192, 0, 2, 0], 24), ([192, 168, 0, 0], 16),
+        ([198, 51, 100, 0], 24), ([203, 0, 113, 0], 24), ([224, 0, 0, 0], 4), ([240, 0, 0, 0], 4),
+    ];
+    let v = u32::from(ip);
+    BLOCKED.iter().all(|(first, len)| v & (u32::MAX << (32 - len)) != u32::from_be_bytes(*first))
 }
 
 #[cfg(unix)]
@@ -533,12 +552,32 @@ mod tests {
         assert_eq!(control("show_status", None), Err(ERR_CONFIG));
         assert_eq!(control("set_config", None), Err(ERR_CONFIG));
         let n = PUBLIC_SEEDS[0].0;
-        for (addr, t) in [("fips1.iris.to:1", "udp"), ("1.2.3.4:0", "udp"), ("[::1]:1", "udp"), ("1.2.3.4:1", "tcp")] {
+        for (addr, t) in [
+            ("fips1.iris.to:1", "udp"),
+            ("1.2.3.4:0", "udp"),
+            ("[::1]:1", "udp"),
+            ("1.2.3.4:1", "tcp"),
+            ("127.0.0.1:1", "udp"),
+            ("10.1.2.3:1", "udp"),
+            ("192.168.1.5:1", "udp"),
+            ("100.100.0.1:1", "udp"),
+            ("239.1.1.1:1", "udp"),
+        ] {
             let p = serde_json::json!({ "npub": n, "address": addr, "transport": t });
             assert_eq!(control("connect", Some(p)), Err(ERR_CONFIG), "{addr} {t}");
         }
         let ok = serde_json::json!({ "npub": n, "address": "45.0.0.1:2121", "transport": "udp" });
         assert_eq!(control("connect", Some(ok)), Err(ERR_NOT_RUNNING));
+    }
+
+    #[test]
+    fn public_ipv4_matches_the_meet_blocked_list() {
+        for ok in ["45.0.0.1", "100.63.255.255", "100.128.0.0", "172.15.255.255", "172.32.0.0", "203.0.114.10", "223.255.255.255"] {
+            assert!(public_ipv4(ok.parse().unwrap()), "{ok}");
+        }
+        for bad in ["0.1.2.3", "10.9.9.9", "100.64.0.1", "127.0.0.1", "169.254.9.9", "172.20.0.5", "192.0.2.1", "192.168.5.5", "198.51.100.4", "203.0.113.9", "239.1.1.1", "250.1.1.1"] {
+            assert!(!public_ipv4(bad.parse().unwrap()), "{bad}");
+        }
     }
 
     #[test]

@@ -140,6 +140,19 @@ class MeetRunTest {
     }
 
     @Test
+    fun aFloodOfBigAdvertsStopsAtTheByteCap() = runBlocking<Unit> {
+        val pad = "x".repeat(50_000)
+        val big = (1..30).map { i ->
+            JSONObject(NostrEvent.sign(Hex.decode("%064x".format(i + 100)), 1797499940, Meet.KIND, listOf(listOf("d", Meet.D_TAG)), pad).toJson())
+        }
+        val a = relay(big, mutableListOf())
+        val r = MeetReader(OkHttpClient(), null, listOf(ws(a)), waitMs = 5000).read()!!
+        assertEquals(1, r.relaysAnswered)
+        assertTrue("${r.adverts.size}", r.adverts.size in 1..(MeetReader.MAX_RELAY_BYTES / 50_000))
+        a.shutdown()
+    }
+
+    @Test
     fun aReadAdvertRanksAndDialsItsAddress() = runBlocking<Unit> {
         val sent = mutableListOf<String>()
         val a = relay(listOf(advert()), sent)
