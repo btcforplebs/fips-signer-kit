@@ -218,18 +218,32 @@ Always on, with no switch:
 - **Nothing sensitive is logged:** no secret, key, token URL, plaintext or
   ciphertext.
 
-## 7. The 64 KB limit
+## 7. The size limit (about 40 KB)
 
-Same rule as iOS. A request whose plaintext is over 65,535 bytes (NIP-44 v2)
-or whose frame is over 65,536 bytes (the signer door's cap) throws
-`FipsSignerException.TooLarge(bytes, limit)` before anything is sent:
-"This request is too large to send over FIPS (n bytes; the limit is 65536).
-Long follow lists and articles need NIP-44 v3, which is not supported yet."
+Same rule as iOS. Signer doors take frames of at most 64 KiB (65,536 bytes),
+and that is the limit that bites. A request travels as a NIP-44 v2 payload
+inside a kind 24133 event, and NIP-44 pads its plaintext: above 32 KiB, in
+8 KiB steps. A padded 49,152 bytes is already more than 65,536 once it is
+base64-encoded and wrapped in the event. So the largest request that fits is
+about **40,960 bytes of NIP-46 request plaintext**, and the event you sign sits
+inside that request as a JSON string, so its quotes are escaped a second time.
 
-In practice an event with more than about 48 KB of content hits the frame
-limit, because NIP-44 pads and base64 grows it. Follow lists of roughly 990+
-people, big mute lists and long articles are what hit it. There is no NIP-04
-fallback. NIP-44 v3 is a separate lane.
+Before anything is sent, a request whose frame would be over 65,536 bytes (or
+whose plaintext is over NIP-44 v2's 65,535) throws
+`FipsSignerException.TooLarge(bytes, limit)`. `bytes` is the size of the frame
+or plaintext that failed, not the size of your event. Its message reads:
+"This request is too large to send over FIPS (66056 bytes; the limit is
+65536). Long follow lists and articles need NIP-44 v3, which is not supported
+yet."
+
+What hits it (measured against the test door, docs/CONTRACT.md section 4):
+
+- a follow list (kind 3) of **about 500 people**;
+- fewer with relay hints or petnames on the tags;
+- big mute lists and long articles (over roughly 40 KB of event JSON).
+
+Show the message, or keep those events smaller. There is no NIP-04 fallback.
+NIP-44 v3 is a separate lane.
 
 Replies over 128 KiB close the socket.
 

@@ -183,7 +183,7 @@ class SessionTest {
         val s = connect(door)
         s.getPublicKey()
         val before = door.requests.get()
-        // 50 kB: under NIP-44 v2's 65,535 but over the door's 64 KiB frame once encrypted; 70 kB: over both.
+        // 50 kB: under NIP-44 v2's 65,535 but over the door's 64 KiB frame once padded and encrypted (the ceiling is ~40 KB); 70 kB: over both.
         for (size in listOf(50_000, 70_000)) {
             try {
                 s.signEvent("""{"kind":3,"content":"${"a".repeat(size)}","tags":[]}""")
