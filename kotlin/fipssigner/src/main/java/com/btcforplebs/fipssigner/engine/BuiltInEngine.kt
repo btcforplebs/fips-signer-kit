@@ -13,8 +13,18 @@ import org.json.JSONObject
 object BuiltInEngine {
     const val ENGINE = "fips-mesh 0.5.4"
 
-    /** Test-only peers (an IP literal each), used instead of the public nodes. Ignored unless set before the engine starts. */
+    /** Test-only peers (an IP literal each), used instead of the public nodes. Read when the engine starts. */
     @Volatile internal var testPeers: List<Pair<String, String>> = emptyList()
+
+    /**
+     * Tests only: dial these peers (`npub` to `ip:port`) instead of the public
+     * nodes. Refused in an app that is not debuggable, so a release build
+     * always uses the public nodes.
+     */
+    fun useTestPeers(context: android.content.Context, peers: List<Pair<String, String>>) {
+        check(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) { "test peers are for debuggable builds only" }
+        testPeers = peers
+    }
 
     private val lock = Any()
     private var users = 0

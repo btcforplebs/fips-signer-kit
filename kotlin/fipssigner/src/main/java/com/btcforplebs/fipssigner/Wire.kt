@@ -68,6 +68,11 @@ internal class OkHttpWire private constructor(private val ws: WebSocket, overrid
         fun mapFailure(t: Throwable): FipsSignerException = when (t) {
             is FipsSignerException -> t
             is java.net.UnknownHostException -> FipsSignerException.NoMesh("the .fips name did not resolve")
+            // Android blocks ws:// unless the app's network security config
+            // allows cleartext to 127.0.0.1 and the fips domain (README).
+            is java.net.UnknownServiceException -> FipsSignerException.NoMesh(
+                "this app's network security config blocks ws:// to 127.0.0.1 and .fips; allow cleartext for those two (see the README)",
+            )
             else -> FipsSignerException.Unreachable(t.javaClass.simpleName)
         }
     }
