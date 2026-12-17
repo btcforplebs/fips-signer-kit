@@ -84,15 +84,20 @@ class FipsSigner private constructor(
                 continue
             }
             // Neither waiting for another caller's open nor this open may run past the call's timeout.
-            val locked = withTimeoutOrNull(deadline - System.currentTimeMillis()) { reopenLock.lock(); true }
-            if (locked == null) throw FipsSignerException.Timeout()
+            // Decide on a flag, not the block's result: the timeout can fire after lock() returned,
+            // and a lock taken then must still reach the finally that releases it.
+            var locked = false
+            withTimeoutOrNull(deadline - System.currentTimeMillis()) { reopenLock.lock(); locked = true }
+            if (!locked) throw FipsSignerException.Timeout()
             try {
                 if (closed || session.isOpen || System.currentTimeMillis() < nextOpenAt) continue
                 try {
                     // An open past the timeout is cancelled (OkHttp cancels the socket), so no stream is
                     // half-built, and it counts as a failed open for the back-off.
-                    val wire = withTimeoutOrNull(deadline - System.currentTimeMillis()) { open() }
-                        ?: throw FipsSignerException.Timeout()
+                    var opened: Wire? = null
+                    withTimeoutOrNull(deadline - System.currentTimeMillis()) { opened = open() }
+                    // An open that finished as the timeout fired is still used; call() then sees no time left.
+                    val wire = opened ?: throw FipsSignerException.Timeout()
                     val fresh = Nip46Session(wire, clientKey, signerPubkey)
                     val old = session
                     session = fresh
