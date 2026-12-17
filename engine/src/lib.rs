@@ -3,8 +3,9 @@
 //!
 //! Upstream FIPS (`fips-mesh` 0.5.4 from crates.io, the v0.5.4 release of
 //! https://github.com/jmcorgan/fips) runs in the app's process as a
-//! client-only leaf: no VpnService, no listening port, Nostr off, a throwaway
-//! node key made and kept in Rust. Exposed: `start`, `dial`, `status`, `stop`.
+//! client-only leaf: no VpnService, no listening port, Nostr off, the node key
+//! the app keeps (or a throwaway one). Exposed: `start`, `dial`, `status`,
+//! `control` (allow-listed), `stop`.
 
 mod engine;
 mod node;
@@ -49,6 +50,23 @@ pub fn dial(npub: &str, port: i32) -> String {
 
 pub fn status() -> String {
     engine::status_json()
+}
+
+/// One allow-listed control request, answered with the node's JSON line,
+/// or `error:<code>`.
+pub fn control(command: &str, params_json: &str) -> String {
+    let params = if params_json.is_empty() {
+        None
+    } else {
+        match serde_json::from_str(params_json) {
+            Ok(v) => Some(v),
+            Err(_) => return format!("error:{}", engine::ERR_CONFIG),
+        }
+    };
+    match engine::control(command, params) {
+        Ok(s) => s,
+        Err(code) => format!("error:{code}"),
+    }
 }
 
 pub fn stop() {
@@ -109,6 +127,20 @@ pub extern "system" fn Java_com_btcforplebs_fipssigner_engine_EngineNative_nativ
     _class: JClass,
 ) -> jstring {
     let s = guarded("{\"running\":false}".to_string(), status);
+    out(&mut env, s)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_btcforplebs_fipssigner_engine_EngineNative_nativeControl(
+    mut env: JNIEnv,
+    _class: JClass,
+    command: JString,
+    params: JString,
+) -> jstring {
+    let (Some(command), Some(params)) = (jstr(&mut env, &command), jstr(&mut env, &params)) else {
+        return out(&mut env, format!("error:{}", engine::ERR_CONFIG));
+    };
+    let s = guarded(format!("error:{}", engine::ERR_START), move || control(&command, &params));
     out(&mut env, s)
 }
 

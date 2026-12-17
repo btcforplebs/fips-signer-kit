@@ -25,7 +25,7 @@ TARGETS=(
     "armv7-linux-androideabi:armeabi-v7a"
 )
 DEFAULT_ABIS=(arm64-v8a x86_64)
-JNI_SYMBOLS=(nativeStart nativeDial nativeStatusJson nativeStop)
+JNI_SYMBOLS=(nativeStart nativeDial nativeStatusJson nativeControl nativeStop)
 
 export CARGO_INCREMENTAL=0
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$SCRIPT_DIR=/engine"

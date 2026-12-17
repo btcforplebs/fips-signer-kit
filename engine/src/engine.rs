@@ -58,11 +58,35 @@ pub struct Options {
     /// Tests only: peers to dial instead of (or as well as) the seeds. The
     /// Kotlin library only passes these from a debuggable app.
     pub test_peers: Vec<TestPeer>,
+    /// The node's secret key, 64 hex, so the npub stays the same across
+    /// restarts (the app keeps it). None: a fresh key for this run.
+    pub node_key: Option<NodeKey>,
+    /// A Unix socket path in the app's private files for the node's control
+    /// socket. Set: `control` can list links and add meeting-node peers
+    /// (meet/1). None: no control socket.
+    pub control_socket: Option<String>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { public_seeds: true, test_peers: Vec::new() }
+        Self { public_seeds: true, test_peers: Vec::new(), node_key: None, control_socket: None }
+    }
+}
+
+/// The node's secret key as the app passes it: wiped on drop, never printed.
+#[derive(Deserialize, PartialEq)]
+#[serde(transparent)]
+pub struct NodeKey(String);
+
+impl std::fmt::Debug for NodeKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NodeKey(..)")
+    }
+}
+
+impl Drop for NodeKey {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
     }
 }
 
@@ -75,6 +99,7 @@ struct Running {
     stop: tokio::sync::oneshot::Sender<()>,
     node_thread: std::thread::JoinHandle<()>,
     dials: u64,
+    control: Option<std::path::PathBuf>,
 }
 
 static STATE: Mutex<Option<Running>> = Mutex::new(None);
@@ -98,11 +123,15 @@ pub fn config_yaml(opts: &Options) -> Result<String> {
         peers.push_str(&peer_yaml(&p.npub, &p.addr, true)?);
     }
     anyhow::ensure!(!peers.is_empty(), "no peers: turn on public_seeds or name a test peer");
+    let control = match &opts.control_socket {
+        None => "enabled: false".to_string(),
+        Some(path) => format!("enabled: true\n    socket_path: {}", control_path(path)?),
+    };
     Ok(format!(
         r#"node:
   leaf_only: true
   control:
-    enabled: false
+    {control}
   rendezvous:
     nostr:
       enabled: false
@@ -119,6 +148,26 @@ transports:
 peers:
 {peers}"#
     ))
+}
+
+/// The control socket path, JSON-quoted for the YAML: absolute, a `.sock`
+/// file, and short enough for `sun_path` (108 bytes with the NUL).
+fn control_path(path: &str) -> Result<String> {
+    anyhow::ensure!(path.starts_with('/') && path.ends_with(".sock"), "control socket must be an absolute .sock path");
+    anyhow::ensure!(path.len() < 100, "control socket path too long for a Unix socket");
+    anyhow::ensure!(!path.contains("/../") && !path.chars().any(char::is_control), "control socket path");
+    Ok(serde_json::to_string(path)?)
+}
+
+/// The node identity: the app's kept key, or a fresh one.
+fn identity(opts: &Options) -> Result<Identity> {
+    let Some(NodeKey(hex)) = opts.node_key.as_ref() else { return Ok(Identity::generate()) };
+    anyhow::ensure!(hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()), "node_key must be 64 hex");
+    let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)?;
+    }
+    Identity::from_secret_bytes(&bytes).map_err(|e| anyhow::anyhow!("node_key: {e}"))
 }
 
 fn peer_yaml(npub: &str, addr: &str, ip_only: bool) -> Result<String> {
@@ -145,15 +194,15 @@ pub fn mesh_config(yaml: &str) -> Result<Config> {
     Ok(config)
 }
 
-/// Start the engine with a fresh node key that never leaves this process.
-/// A second start while running is a no-op.
+/// Start the engine as the app's kept node key (or a fresh one that never
+/// leaves this process). A second start while running is a no-op.
 pub fn start(opts: &Options) -> Result<()> {
     let mut state = state();
     if state.is_some() {
         return Ok(());
     }
     let config = mesh_config(&config_yaml(opts)?)?;
-    let node::Spawned { npub, address, mtu, tun, dns, stop, thread: node_thread } = node::spawn(Identity::generate(), config)?;
+    let node::Spawned { npub, address, mtu, tun, dns, stop, thread: node_thread } = node::spawn(identity(opts)?, config)?;
     let Some(dns) = dns else {
         let _ = stop.send(());
         let _ = node_thread.join();
@@ -177,7 +226,19 @@ pub fn start(opts: &Options) -> Result<()> {
             return Err(e.into());
         }
     };
-    *state = Some(Running { npub, started: Instant::now(), dns, ctl, stack_thread, stop, node_thread, dials: 0 });
+    let control = opts.control_socket.as_ref().map(std::path::PathBuf::from);
+    if let Some(path) = &control {
+        // The node binds it from its rx loop, just after start: wait for it
+        // so the first `control` call does not race the bind.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !path.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !path.exists() {
+            tracing::warn!("fips control socket did not appear");
+        }
+    }
+    *state = Some(Running { npub, started: Instant::now(), dns, ctl, stack_thread, stop, node_thread, dials: 0, control });
     Ok(())
 }
 
@@ -207,6 +268,58 @@ pub fn dial(npub: &str, port: u16) -> std::result::Result<String, i32> {
     }
     let reader = ctl.connect_port_to(want, port).map_err(|_| ERR_START)?;
     Ok(reader.url().replacen("http://", "ws://", 1))
+}
+
+/// Control commands the app may send: list links and peers, add or drop a
+/// meeting node. Everything else (and any connect that is not UDP to a
+/// public IPv4 literal) is refused here, before the socket.
+const CONTROL_ALLOWED: &[&str] = &["show_peers", "show_links", "connect", "disconnect"];
+
+/// One control request (`{"command":…,"params":…}`), answered with the
+/// node's JSON response line. `Err` codes as for `dial`.
+pub fn control(command: &str, params: Option<serde_json::Value>) -> std::result::Result<String, i32> {
+    if !CONTROL_ALLOWED.contains(&command) {
+        return Err(ERR_CONFIG);
+    }
+    if command == "connect" {
+        let p = params.as_ref().ok_or(ERR_CONFIG)?;
+        let npub = p.get("npub").and_then(|v| v.as_str()).ok_or(ERR_CONFIG)?;
+        PeerIdentity::from_npub(npub).map_err(|_| ERR_CONFIG)?;
+        let addr = p.get("address").and_then(|v| v.as_str()).ok_or(ERR_CONFIG)?;
+        let sa: std::net::SocketAddrV4 = addr.parse().map_err(|_| ERR_CONFIG)?;
+        if sa.port() == 0 || p.get("transport").and_then(|v| v.as_str()) != Some("udp") {
+            return Err(ERR_CONFIG);
+        }
+    }
+    let path = {
+        let state = state();
+        let Some(run) = state.as_ref() else { return Err(ERR_NOT_RUNNING) };
+        run.control.clone().ok_or(ERR_CONFIG)?
+    };
+    let req = serde_json::json!({ "command": command, "params": params }).to_string();
+    control_call(&path, &req).map_err(|e| {
+        tracing::warn!("fips control {command}: {e:#}");
+        ERR_START
+    })
+}
+
+#[cfg(unix)]
+fn control_call(path: &std::path::Path, req: &str) -> Result<String> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let mut s = std::os::unix::net::UnixStream::connect(path).context("control connect")?;
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    s.set_write_timeout(Some(Duration::from_secs(2)))?;
+    s.write_all(req.as_bytes())?;
+    s.write_all(b"\n")?;
+    let mut line = String::new();
+    BufReader::new(s.take(4 << 20)).read_line(&mut line).context("control read")?;
+    anyhow::ensure!(!line.is_empty(), "control closed without an answer");
+    Ok(line.trim_end().to_string())
+}
+
+#[cfg(not(unix))]
+fn control_call(_path: &std::path::Path, _req: &str) -> Result<String> {
+    anyhow::bail!("no Unix sockets here")
 }
 
 pub fn stop() {
@@ -389,6 +502,43 @@ mod tests {
     fn the_mesh_address_of_a_seed() {
         let a = PeerIdentity::from_npub(PUBLIC_SEEDS[0].0).unwrap().address().to_ipv6();
         assert_eq!(a, "fd72:c592:6d93:9e92:d875:44a6:5c5a:1328".parse::<Ipv6Addr>().unwrap());
+    }
+
+    #[test]
+    fn node_key_keeps_the_npub_and_bad_keys_are_refused() {
+        let k = "11".repeat(32);
+        let a = identity(&opts(&format!(r#"{{"node_key":"{k}"}}"#))).unwrap();
+        let b = identity(&opts(&format!(r#"{{"node_key":"{k}"}}"#))).unwrap();
+        assert_eq!(a.npub(), b.npub());
+        assert_ne!(identity(&Options::default()).unwrap().npub(), a.npub());
+        for bad in ["11", &"zz".repeat(32), &"00".repeat(32)] {
+            assert!(identity(&opts(&format!(r#"{{"node_key":"{bad}"}}"#))).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_control_socket_is_off_unless_named_and_checked() {
+        let on = config_yaml(&opts(r#"{"control_socket":"/data/user/0/x/no_backup/fipssigner/ctl.sock"}"#)).unwrap();
+        let cfg = mesh_config(&on).unwrap();
+        assert!(cfg.node.control.enabled);
+        assert_eq!(cfg.node.control.socket_path, "/data/user/0/x/no_backup/fipssigner/ctl.sock");
+        for bad in ["relative.sock", "/tmp/x", "/a/../b.sock", &format!("/{}.sock", "a".repeat(100)), "/a\nb.sock"] {
+            let raw = serde_json::json!({ "control_socket": bad }).to_string();
+            assert!(config_yaml(&opts(&raw)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn control_refuses_unlisted_commands_and_non_public_connects() {
+        assert_eq!(control("show_status", None), Err(ERR_CONFIG));
+        assert_eq!(control("set_config", None), Err(ERR_CONFIG));
+        let n = PUBLIC_SEEDS[0].0;
+        for (addr, t) in [("fips1.iris.to:1", "udp"), ("1.2.3.4:0", "udp"), ("[::1]:1", "udp"), ("1.2.3.4:1", "tcp")] {
+            let p = serde_json::json!({ "npub": n, "address": addr, "transport": t });
+            assert_eq!(control("connect", Some(p)), Err(ERR_CONFIG), "{addr} {t}");
+        }
+        let ok = serde_json::json!({ "npub": n, "address": "45.0.0.1:2121", "transport": "udp" });
+        assert_eq!(control("connect", Some(ok)), Err(ERR_NOT_RUNNING));
     }
 
     #[test]
