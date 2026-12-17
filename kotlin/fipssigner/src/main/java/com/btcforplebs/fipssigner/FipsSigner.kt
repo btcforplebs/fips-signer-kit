@@ -5,8 +5,8 @@ import com.btcforplebs.fipssigner.engine.BuiltInEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -36,8 +36,10 @@ import kotlin.time.Duration.Companion.seconds
  * `connect` and no secret. A failed open waits 2, 4, 8 … 60 s before the next
  * one (login spec §1.5); a call that can't get a stream before its own
  * timeout fails with [FipsSignerException.Unreachable] (or what the open
- * threw), and a later call tries again. A call already in flight when the
- * stream closes fails; it is not re-sent.
+ * threw), and a later call tries again. An open counts against the call's
+ * timeout: one that runs past it is cancelled, counts as a failed open, and
+ * the request is never sent. A call already in flight when the stream closes
+ * fails; it is not re-sent (a resend would prompt or sign twice).
  */
 class FipsSigner private constructor(
     @Volatile private var session: Nip46Session,
@@ -81,15 +83,17 @@ class FipsSigner private constructor(
                 delay(nextOpenAt - now)
                 continue
             }
-            reopenLock.withLock {
-                if (closed || session.isOpen || System.currentTimeMillis() < nextOpenAt) return@withLock
+            // Neither waiting for another caller's open nor this open may run past the call's timeout.
+            val locked = withTimeoutOrNull(deadline - System.currentTimeMillis()) { reopenLock.lock(); true }
+            if (locked == null) throw FipsSignerException.Timeout()
+            try {
+                if (closed || session.isOpen || System.currentTimeMillis() < nextOpenAt) continue
                 try {
-                    val wire = open()
+                    // An open past the timeout is cancelled (OkHttp cancels the socket), so no stream is
+                    // half-built, and it counts as a failed open for the back-off.
+                    val wire = withTimeoutOrNull(deadline - System.currentTimeMillis()) { open() }
+                        ?: throw FipsSignerException.Timeout()
                     val fresh = Nip46Session(wire, clientKey, signerPubkey)
-                    if (closed) {
-                        fresh.close()
-                        return@withLock
-                    }
                     val old = session
                     session = fresh
                     old.close()
@@ -103,7 +107,10 @@ class FipsSigner private constructor(
                     failures++
                     lastOpenError = e
                     nextOpenAt = System.currentTimeMillis() + backoffAfter(failures, backoffUnit).inWholeMilliseconds
+                    if (e is FipsSignerException.Timeout) throw e
                 }
+            } finally {
+                reopenLock.unlock()
             }
         }
     }
@@ -111,7 +118,9 @@ class FipsSigner private constructor(
     private suspend fun call(method: String, params: List<String>): String {
         val deadline = System.currentTimeMillis() + callTimeout.inWholeMilliseconds
         val s = live(deadline)
-        val left = (deadline - System.currentTimeMillis()).coerceAtLeast(1)
+        val left = deadline - System.currentTimeMillis()
+        // Never send a request the app has already given up on: the signer would prompt for it or sign it.
+        if (left <= 0) throw FipsSignerException.Timeout()
         return s.call(method, params, left.milliseconds)
     }
 

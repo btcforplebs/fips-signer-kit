@@ -323,6 +323,35 @@ class SessionTest {
     }
 
     @Test
+    fun aSlowReopenEndsAtTheCallTimeoutAndSendsNothing(): Unit = runBlocking<Unit> {
+        val first = FakeDoor()
+        val late = FakeDoor()
+        val opens = AtomicInteger()
+        val s = FipsSigner.connectOver(link, clientKey, 5.seconds, null, FipsTransport.BuiltIn, {}) {
+            if (opens.incrementAndGet() == 1) return@connectOver first
+            delay(3000) // an open that hangs, like a 20 s OkHttp connect
+            late
+        }
+        s.getPublicKey()
+        first.close()
+        waitUntil { first.incoming.isClosedForReceive }
+        delay(50)
+        val t0 = System.currentTimeMillis()
+        try {
+            FipsSignerTestHooks.withCallTimeout(s, 300.milliseconds) { s.signEvent("""{"kind":1,"content":"x","tags":[]}""") }
+            fail("signed with no stream")
+        } catch (_: FipsSignerException.Timeout) {
+        }
+        val took = System.currentTimeMillis() - t0
+        assertTrue("took $took ms", took in 250L..900L)
+        // The request never reached a door, and the late open counts toward the back-off.
+        assertEquals(0, late.requests.get())
+        assertEquals(0, first.requests.get() - 2) // connect + get_public_key only
+        assertEquals(0, FipsSignerTestHooks.reopens(s))
+        s.close()
+    }
+
+    @Test
     fun afterCloseNothingIsReopened(): Unit = runBlocking<Unit> {
         val opens = AtomicInteger()
         val door = FakeDoor()
