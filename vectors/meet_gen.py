@@ -216,6 +216,8 @@ def sets():
         advert("expired", exp=str(NOW)),
         advert("no-expiration", exp=None),
         advert("expiration-not-number", exp="soon"),
+        advert("expiration-19-zeros", exp="0" * 19),
+        advert("expiration-leading-zeros-past", exp="000" + str(NOW - 1)),
         advert("private-10", addrs=(("udp", "10.1.2.3:2121"),)),
         advert("private-172", addrs=(("udp", "172.20.0.5:2121"),)),
         advert("private-192", addrs=(("udp", "192.168.1.5:2121"),)),
@@ -249,9 +251,11 @@ def sets():
         advert("private-then-public", addrs=(("udp", "192.168.0.2:2121"), ("udp", "45.0.1.2:2121"))),
         advert("doc-neighbour", addrs=(("udp", "203.0.114.10:2121"),)),
         advert("cgnat-edge", addrs=(("udp", "100.128.0.1:2121"),)),
+        advert("expiration-25-digits", exp="9" * 25),
+        advert("expiration-leading-zeros-future", exp="000" + EXP),
     ]
     out.append({"name": "filters",
-                "note": "every advert in rejected is dropped for the reason given; the four kept ones each have one usable public udp endpoint",
+                "note": "every advert in rejected is dropped for the reason given; expiration is a decimal of any length, leading zeros allowed (19 zeros = 0 = expired, 25 nines = far future); the kept ones each have one usable public udp endpoint",
                 "self": me, "now": NOW, "skip": [], "adverts": bad + mixed_ok + good[:2]})
 
     a, b = key("dup-a"), key("dup-b")

@@ -511,7 +511,7 @@
   },
   {
    "name": "filters",
-   "note": "every advert in rejected is dropped for the reason given; the four kept ones each have one usable public udp endpoint",
+   "note": "every advert in rejected is dropped for the reason given; expiration is a decimal of any length, leading zeros allowed (19 zeros = 0 = expired, 25 nines = far future); the kept ones each have one usable public udp endpoint",
    "self": "npub1n80g0q8j2u92enw76fq69wky0ljut2rua42xlh2c4rnpxraew2zscrzqd4",
    "now": 1797500000,
    "skip": [],
@@ -585,6 +585,58 @@
       [
        "expiration",
        "soon"
+      ]
+     ],
+     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"203.0.114.10:2121\"}]}",
+     "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "id": "dfd59109544b82dd4820c20a2efd4c97bed5daa1d1516bde917c70d093bc3272",
+     "pubkey": "6e4218f6ae866fb55dd26db52cb816bef67441a7648103a2655d2d06a648673d",
+     "created_at": 1797499940,
+     "kind": 37195,
+     "tags": [
+      [
+       "d",
+       "fips-overlay-v1"
+      ],
+      [
+       "protocol",
+       "fips-overlay-v1"
+      ],
+      [
+       "version",
+       "1"
+      ],
+      [
+       "expiration",
+       "0000000000000000000"
+      ]
+     ],
+     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"203.0.114.10:2121\"}]}",
+     "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "id": "55442bd4d3874d7f04653844be6ec7178270692e2cbf3749938e8f39a1551616",
+     "pubkey": "c33ab0bccec1893c8a24c934401f7e02ad6ee820d292041866dcadafefdae590",
+     "created_at": 1797499940,
+     "kind": 37195,
+     "tags": [
+      [
+       "d",
+       "fips-overlay-v1"
+      ],
+      [
+       "protocol",
+       "fips-overlay-v1"
+      ],
+      [
+       "version",
+       "1"
+      ],
+      [
+       "expiration",
+       "0001797499999"
       ]
      ],
      "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"203.0.114.10:2121\"}]}",
@@ -1367,6 +1419,58 @@
      "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     },
     {
+     "id": "25123f929a4f2d01af25277ae98396b9952438b3efcf15bf18987e2ef15f69e8",
+     "pubkey": "b5d813c3806fd3c779deacbfa5d8cb14e8683e9e816dd3763bff0f03190896d8",
+     "created_at": 1797499940,
+     "kind": 37195,
+     "tags": [
+      [
+       "d",
+       "fips-overlay-v1"
+      ],
+      [
+       "protocol",
+       "fips-overlay-v1"
+      ],
+      [
+       "version",
+       "1"
+      ],
+      [
+       "expiration",
+       "9999999999999999999999999"
+      ]
+     ],
+     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"203.0.114.10:2121\"}]}",
+     "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+     "id": "760e75491cb5177f133aa070ff18b344eebefc7dc391ad6b95d9d9fea6344c22",
+     "pubkey": "a8d183f20a98ed2a35c15531ba089d1a6e15bcb84453d68abe8fb7150f5a1264",
+     "created_at": 1797499940,
+     "kind": 37195,
+     "tags": [
+      [
+       "d",
+       "fips-overlay-v1"
+      ],
+      [
+       "protocol",
+       "fips-overlay-v1"
+      ],
+      [
+       "version",
+       "1"
+      ],
+      [
+       "expiration",
+       "0001797503600"
+      ]
+     ],
+     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"203.0.114.10:2121\"}]}",
+     "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
      "id": "8f07d8f1d0b973d1abb284937c227ba54732926471a2ce84d2f91a65eb6c085a",
      "pubkey": "dedcb0fcc88f30cf77cdb0909a870ee049f1d028c9bfce7c8a3fe9337b90aaa4",
      "created_at": 1797499940,
@@ -1421,7 +1525,9 @@
    ],
    "expect": {
     "order": [
+     "npub14rgc8us2nrkj5dwp25cm5zyarfhpt09cg3fadz4737m32r66zfjq7ed4n3",
      "npub1am5a3mkp8knyvdmkmshuapqw40k5l86lyw42ufa47unrywzgc50qnqnpfh",
+     "npub1khvp8suqdlfuw7w74jl6tkxtzn5xs057s9kaxa3mlu8sxxggjmvq43wdpy",
      "npub17a7a4eea0e6330wpqd5wj00dlg4wznkgdmwr6zccjsqakg28u6gqnm3j4m",
      "npub1f6seztyx5hgscrhhkegt6u0am6gwz980udv2mcrwg3r5epyprn3ql5mgel",
      "npub1mmwtplxg3ucv7a7dkzgf4pcwupylr5pgexluuly28l5nx7us42jqqcrt79",
@@ -1429,7 +1535,9 @@
      "npub1kz592qqnysvujdpa7w8x7v7xpelhxjfsst06czy25nd6924rjn2se6wlx0"
     ],
     "scores": [
+     "1955a2c0065c68c9ccca58178e1230085b5fe28a0c7393e124d49be991168e63",
      "57d57bbbff04134e191475b57c89ef1696f18e39e5508c3859cb3a1979565e11",
+     "60cff6ea65c8346ca3dc4c80f427a4a2dc063a4e3412eec114a6e495acd18edc",
      "63abc332579c62b03cc1b1775aa95d25c45365213b847e014e219de4b514615b",
      "7aca268ada12bbccf4336f49d48c4b690c638740ce63fdbce04bf1f7eece7036",
      "8881e8a5e2d98c87265f409c83dc56f5b2ffeb6abe64219a0d9ae9922dff1d19",
@@ -1437,16 +1545,16 @@
      "d54a30e0c9b6ad674ac2e5b3e33f6e665da83dedea453834b4f190e5bfc4519f"
     ],
     "picks": [
-     "npub1am5a3mkp8knyvdmkmshuapqw40k5l86lyw42ufa47unrywzgc50qnqnpfh",
-     "npub17a7a4eea0e6330wpqd5wj00dlg4wznkgdmwr6zccjsqakg28u6gqnm3j4m"
+     "npub14rgc8us2nrkj5dwp25cm5zyarfhpt09cg3fadz4737m32r66zfjq7ed4n3",
+     "npub1am5a3mkp8knyvdmkmshuapqw40k5l86lyw42ufa47unrywzgc50qnqnpfh"
     ],
     "tries": [
+     "npub14rgc8us2nrkj5dwp25cm5zyarfhpt09cg3fadz4737m32r66zfjq7ed4n3",
      "npub1am5a3mkp8knyvdmkmshuapqw40k5l86lyw42ufa47unrywzgc50qnqnpfh",
+     "npub1khvp8suqdlfuw7w74jl6tkxtzn5xs057s9kaxa3mlu8sxxggjmvq43wdpy",
      "npub17a7a4eea0e6330wpqd5wj00dlg4wznkgdmwr6zccjsqakg28u6gqnm3j4m",
      "npub1f6seztyx5hgscrhhkegt6u0am6gwz980udv2mcrwg3r5epyprn3ql5mgel",
-     "npub1mmwtplxg3ucv7a7dkzgf4pcwupylr5pgexluuly28l5nx7us42jqqcrt79",
-     "npub1zcaq8fj9462y065arvq7jp2pa4e4puzr5rn4lyqr6jakm2wrea0sn35jg5",
-     "npub1kz592qqnysvujdpa7w8x7v7xpelhxjfsst06czy25nd6924rjn2se6wlx0"
+     "npub1mmwtplxg3ucv7a7dkzgf4pcwupylr5pgexluuly28l5nx7us42jqqcrt79"
     ],
     "rejected": {
      "npub12xxxjay3ga457upq426aw0fssqju942rlyexqxnekns4axwndghqwe350c": "content",
@@ -1455,6 +1563,8 @@
      "npub15dwndyknl8qu2gt7e3x7mkkf8f5t9k9swjpwatg29kmpl2z8820sqfljwk": "no_public_udp",
      "npub15nyg0qpcf5vk5va8phz5haslh4qtadkfywwppgyfdt5334mwcqws86m327": "expiration",
      "npub18gcg932amhha0vyeayzfj8emnf3vflxzzcu52n0z0rrzjskcgsrs25eqp0": "no_public_udp",
+     "npub1cvatp0xwcxynez3yey6yq8m7q2kka6pq62fqgxrxmjk6lm76ukgqyvfwge": "expiration",
+     "npub1depp3a4wsehm2hwjdk6jewqkhmm8gsd8vjqs8gn9t5ksdfjgvu7sq8vcx2": "expiration",
      "npub1f8w3wdwd73uz7v4nv5px5aq2sqzn824heedln32c5s79a6lw2fvqtfquqh": "no_public_udp",
      "npub1g0dz26eyykzt89ph2twge2hd0d2r7xnkkmzhz9pxs4njyvwkws5qtl0r0f": "expiration",
      "npub1g7yamlpuavqsp2yrrxtc0s084scngtwrwwehkwwydza78cj626hqs2s97h": "content",
@@ -2478,8 +2588,8 @@
      "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     },
     {
-     "id": "8136600a29fc02eab5d125fda37054e5ebb010e0f60400dee99d478a5af38a8c",
-     "pubkey": "823434b8b60cf0f7b0e51d2146f097c151a7ac3541af4107b5885e68468d4538",
+     "id": "dfd59109544b82dd4820c20a2efd4c97bed5daa1d1516bde917c70d093bc3272",
+     "pubkey": "6e4218f6ae866fb55dd26db52cb816bef67441a7648103a2655d2d06a648673d",
      "created_at": 1797499940,
      "kind": 37195,
      "tags": [
@@ -2497,15 +2607,15 @@
       ],
       [
        "expiration",
-       "1797503600"
+       "0000000000000000000"
       ]
      ],
-     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"10.1.2.3:2121\"}]}",
+     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"203.0.114.10:2121\"}]}",
      "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     },
     {
-     "id": "872fd724e08c234db80879ba62ac56575d5b2e5707303f1f4f771f5c3a0c6358",
-     "pubkey": "343710be46706b17b73d76583bcf0b0b20ddc59161fe13ef0c92bac72092e3fe",
+     "id": "55442bd4d3874d7f04653844be6ec7178270692e2cbf3749938e8f39a1551616",
+     "pubkey": "c33ab0bccec1893c8a24c934401f7e02ad6ee820d292041866dcadafefdae590",
      "created_at": 1797499940,
      "kind": 37195,
      "tags": [
@@ -2523,10 +2633,10 @@
       ],
       [
        "expiration",
-       "1797503600"
+       "0001797499999"
       ]
      ],
-     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"172.20.0.5:2121\"}]}",
+     "content": "{\"identifier\":\"fips-overlay-v1\",\"version\":1,\"endpoints\":[{\"transport\":\"udp\",\"addr\":\"203.0.114.10:2121\"}]}",
      "sig": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     }
    ],
@@ -2537,10 +2647,10 @@
     "tries": [],
     "rejected": {
      "npub15nyg0qpcf5vk5va8phz5haslh4qtadkfywwppgyfdt5334mwcqws86m327": "expiration",
+     "npub1cvatp0xwcxynez3yey6yq8m7q2kka6pq62fqgxrxmjk6lm76ukgqyvfwge": "expiration",
+     "npub1depp3a4wsehm2hwjdk6jewqkhmm8gsd8vjqs8gn9t5ksdfjgvu7sq8vcx2": "expiration",
      "npub1g0dz26eyykzt89ph2twge2hd0d2r7xnkkmzhz9pxs4njyvwkws5qtl0r0f": "expiration",
-     "npub1sg6rfw9kpnc00v89r5s5duyhc9g60tp4gxh5zpa43p0xs35dg5uq5e8vja": "no_public_udp",
-     "npub1xh2ljppvm0skcs3we7t67y38kdes7lfkmj9mxxyznt794dxxlk5sn95l27": "expiration",
-     "npub1xsm3p0jxwp430deawevrhnctpvsdm3v3v8lp8mcvj2avwgyju0lqcwvple": "no_public_udp"
+     "npub1xh2ljppvm0skcs3we7t67y38kdes7lfkmj9mxxyznt794dxxlk5sn95l27": "expiration"
     }
    }
   }

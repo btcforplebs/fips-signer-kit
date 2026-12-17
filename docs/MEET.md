@@ -48,7 +48,7 @@ vectors):
 | 1 | `kind` | `kind` is 37195 |
 | 2 | `d` | the first `d` tag's value is `fips-overlay-v1` |
 | 3 | `self` | the author is not this phone's own node key |
-| 4 | `expiration` | the first `expiration` tag is all ASCII digits and > now (unix s). Missing = out |
+| 4 | `expiration` | the first `expiration` tag is all ASCII digits and its value > now (unix s). Any length, leading zeros allowed: compare the number, not the digit count (19 zeros = 0 = out). Missing = out |
 | 5 | `protocol` | the first `protocol` tag's value is exactly `fips-overlay-v1` (so `-next` and missing are out) |
 | 6 | `content` | `content` parses as a JSON object with `identifier` = `"fips-overlay-v1"`, `version` a JSON number equal to 1 (a string `"1"` is out), and `endpoints` an array |
 | 7 | `no_public_udp` | at least one endpoint has `transport` = `"udp"` and a public `addr` (below) |
