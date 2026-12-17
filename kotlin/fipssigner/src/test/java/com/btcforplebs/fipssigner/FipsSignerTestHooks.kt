@@ -14,4 +14,10 @@ object FipsSignerTestHooks {
     }
 
     fun dropped(s: FipsSigner): Map<String, Int> = s.droppedReplies
+
+    fun setBackoffUnit(s: FipsSigner, unit: Duration) {
+        s.backoffUnit = unit
+    }
+
+    fun reopens(s: FipsSigner): Int = s.reopens
 }
