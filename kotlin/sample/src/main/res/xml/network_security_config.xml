@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ws:// is allowed only to the built-in engine's loopback URL and to .fips
+     names (the FIPS app's mesh). Both carry NIP-44 inside, and the mesh is
+     end-to-end encrypted. Everything else stays HTTPS-only. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="true">fips</domain>
+    </domain-config>
+</network-security-config>

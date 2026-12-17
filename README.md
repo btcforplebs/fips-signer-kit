@@ -9,10 +9,12 @@ any signer that hands out a `bunker://…?fips=` link. No relays in the path.
 | Platform | Library | Status | Guide |
 |---|---|---|---|
 | iOS, iPadOS, macOS | `FipsSignerKit` (SwiftPM, this repo's root) | ready for early adopters | [docs/IOS_GUIDE.md](docs/IOS_GUIDE.md) |
-| Android | Kotlin library with a built-in mesh engine | in progress | coming |
+| Android | Kotlin library (`kotlin/fipssigner`) with a built-in mesh engine (`engine/`, fips-mesh 0.5.4), or Arjen's FIPS app when its VPN is on | ready for early adopters | [docs/ANDROID_GUIDE.md](docs/ANDROID_GUIDE.md) |
 
 On Apple platforms the app needs **FIPS Node** installed and turned on; the
-library carries no mesh engine.
+library carries no mesh engine. On Android nothing extra is needed: the
+library uses Arjen's FIPS app when its VPN is on, and its own built-in engine
+otherwise.
 
 Both libraries keep the same contract and run the same test vectors:
 [docs/CONTRACT.md](docs/CONTRACT.md), [vectors/](vectors/).
@@ -23,6 +25,13 @@ let signer = try await FipsSigner.connect(link, clientKey: appClientKey) { showW
 let signed = try await signer.signEvent(unsignedEventJSON)
 ```
 
-Start with the [iOS developer guide](docs/IOS_GUIDE.md).
+```kotlin
+val link   = FipsSignerLink.parse(pasted)
+val signer = FipsSigner.connect(context, link, clientKey = appClientKey) { showWakingHint() }
+val signed = signer.signEvent(unsignedEventJson)
+```
+
+Start with the [iOS developer guide](docs/IOS_GUIDE.md) or the
+[Android developer guide](docs/ANDROID_GUIDE.md).
 
 MIT licensed. See [LICENSE](LICENSE).
