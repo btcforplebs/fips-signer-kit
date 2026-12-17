@@ -1,5 +1,7 @@
 # fips-signer-kit
 
+> **Beta: test with us.** This kit is new and still changing. Try it with throwaway keys, and tell us what breaks: [open an issue](https://github.com/btcforplebs/fips-signer-kit/issues).
+
 Drop-in libraries for Nostr apps that use a remote signer (NIP-46) reachable
 only over the FIPS mesh: Meshign on iPhone, Amber Mesh Bunker on Android, or
 any signer that hands out a `bunker://…?fips=` link. No relays in the path.
@@ -31,3 +33,5 @@ val signed = signer.signEvent(unsignedEventJson)
 
 Start with the [iOS developer guide](docs/IOS_GUIDE.md) or the
 [Android developer guide](docs/ANDROID_GUIDE.md).
+
+MIT licensed. See [LICENSE](LICENSE).
