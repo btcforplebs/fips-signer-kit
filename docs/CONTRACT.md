@@ -104,6 +104,14 @@ Long follow lists and articles need NIP-44 v3, which is not supported yet."
 Inbound frames over 131,072 bytes close the connection. There is no NIP-04
 fallback.
 
+The frame check is the one that bites. NIP-44 v2 pads plaintext above 32 KiB
+in 8 KiB steps, and a padded 49,152 bytes is over 65,536 once base64-encoded
+and wrapped in the kind 24133 event. So the real ceiling is about 40,960
+bytes of NIP-46 request plaintext, and the unsigned event is JSON-escaped a
+second time inside it. Measured against the fake door: a kind 3 with 530 bare
+`["p", hex]` tags fits and 531 throws `TooLarge(66056, 65536)`; with a relay
+hint on every tag, 374 fit. Docs must say "about 500 follows", never ~990.
+
 ## 5. Waiting
 
 - The first answer may take long: the signer can be a locked phone waking

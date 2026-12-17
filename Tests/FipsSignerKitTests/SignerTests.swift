@@ -157,6 +157,24 @@ final class SignerTests: XCTestCase {
         await s.close()
     }
 
+    /// Pins the number docs/IOS_GUIDE.md section 7 gives developers: a kind 3
+    /// with 530 bare p tags fits, 531 does not, and the frame check fires.
+    func testFollowListCeilingIsAbout500() async throws {
+        let (_, s) = try await connect()
+        func follows(_ n: Int) -> String {
+            let tags = (0..<n).map { i in #"["p","\#(String(format: "%064x", i))"]"# }.joined(separator: ",")
+            return #"{"kind":3,"content":"","tags":[\#(tags)],"created_at":1}"#
+        }
+        _ = try await s.signEvent(follows(530))
+        do {
+            _ = try await s.signEvent(follows(531))
+            XCTFail("531 follows should not fit")
+        } catch let FipsSignerError.tooLarge(_, limit) {
+            XCTAssertEqual(limit, 65_536, "the frame limit is the one that bites")
+        }
+        await s.close()
+    }
+
     // MARK: Transport
 
     func testATestURLMustBeLoopback() async throws {

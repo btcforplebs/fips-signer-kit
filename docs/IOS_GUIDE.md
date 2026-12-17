@@ -188,23 +188,37 @@ These are always on. There is no switch to turn them off.
 - **Nothing sensitive is logged:** no secret, key, plaintext or ciphertext.
   Logs carry at most an 8-character prefix of a pubkey or npub.
 
-## 7. The 64 KB limit
+## 7. The size limit (about 40 KB)
 
-NIP-44 v2 carries at most 65,535 bytes of plaintext, and signer doors take
-frames of at most 64 KiB. Before anything is sent, a request whose plaintext
-is over 65,535 bytes, or whose frame is over 65,536 bytes, throws:
+Signer doors take frames of at most 64 KiB (65,536 bytes), and that is the
+limit that bites. A request travels as a NIP-44 v2 payload inside a kind 24133
+event, and NIP-44 pads its plaintext: above 32 KiB, in 8 KiB steps. A padded
+49,152 bytes is already more than 65,536 once it is base64-encoded and wrapped
+in the event. So the largest request that fits is about **40,960 bytes of
+NIP-46 request plaintext**, and the event you sign sits inside that request as
+a JSON string, so its quotes are escaped a second time.
+
+Before anything is sent, a request whose frame would be over 65,536 bytes (or
+whose plaintext is over NIP-44 v2's 65,535) throws:
 
 ```swift
 FipsSignerError.tooLarge(bytes: Int, limit: Int)
 ```
 
-Its message reads: "This request is too large to send over FIPS (n bytes; the
-limit is 65535). Long follow lists and articles need NIP-44 v3, which is not
-supported yet."
+`bytes` is the size of the frame or plaintext that failed, not the size of your
+event. Its message reads: "This request is too large to send over FIPS (66056
+bytes; the limit is 65536). Long follow lists and articles need NIP-44 v3,
+which is not supported yet."
 
-What hits it: follow lists of roughly 990 or more people, big mute lists,
-long articles. Show the message, or keep those events smaller. There is no
-NIP-04 fallback. NIP-44 v3 is the planned fix.
+What hits it, measured against the test door:
+
+- a follow list (kind 3) of **about 500 people**: 530 bare `["p", hex]` tags
+  fit and 531 do not;
+- fewer with relay hints or petnames: with a relay hint on every tag, 374 fit;
+- big mute lists and long articles (over roughly 40 KB of event JSON).
+
+Show the message, or keep those events smaller. There is no NIP-04 fallback.
+NIP-44 v3 is the planned fix.
 
 Replies over 128 KiB close the socket.
 
