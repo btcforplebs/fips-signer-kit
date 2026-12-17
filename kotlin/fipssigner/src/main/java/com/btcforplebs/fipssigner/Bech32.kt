@@ -18,6 +18,26 @@ internal object Bech32 {
         return bytes.takeIf { it.size == 32 }
     }
 
+    /** The npub of a 32-byte x-only key. */
+    fun npub(key: ByteArray): String {
+        require(key.size == 32) { "an npub holds 32 bytes" }
+        val data = ArrayList<Int>(52)
+        var acc = 0
+        var bits = 0
+        for (b in key) {
+            acc = (acc shl 8) or (b.toInt() and 0xff)
+            bits += 8
+            while (bits >= 5) {
+                bits -= 5
+                data.add((acc shr bits) and 31)
+            }
+        }
+        if (bits > 0) data.add((acc shl (5 - bits)) and 31)
+        val pm = polymod(expand("npub") + data + List(6) { 0 }) xor 1
+        val chk = (0 until 6).map { (pm shr (5 * (5 - it))) and 31 }
+        return "npub1" + (data + chk).joinToString("") { CHARSET[it].toString() }
+    }
+
     /** fd00::/8 address of a node: 0xfd then the first 15 bytes of sha256(x-only key) (fips-mesh identity/address.rs). */
     fun fipsAddress(npub: String): Inet6Address? {
         val key = npubKey(npub) ?: return null
