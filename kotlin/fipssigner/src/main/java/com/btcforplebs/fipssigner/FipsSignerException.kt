@@ -14,8 +14,11 @@ sealed class FipsSignerException(message: String) : Exception(message) {
     /** Built-in engine: the signer was not reachable in the first 20 s after the engine started (no path through the public nodes yet). */
     class NoTree : FipsSignerException("Could not join the FIPS mesh: no public node answered. Check the internet connection.")
 
-    /** The socket could not open, or it closed. */
-    class Unreachable(val reason: String) : FipsSignerException("Could not reach the signer over FIPS: $reason.")
+    /**
+     * The socket could not open, or it closed. [sent] is false when the request never
+     * left (the socket was already gone), so sending it again can't make the signer act twice.
+     */
+    class Unreachable(val reason: String, val sent: Boolean = true) : FipsSignerException("Could not reach the signer over FIPS: $reason.")
 
     /** No answer in time. */
     class Timeout : FipsSignerException("The signer did not answer in time. Is the signer's phone on?")

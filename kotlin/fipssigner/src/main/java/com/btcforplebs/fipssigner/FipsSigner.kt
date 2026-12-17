@@ -97,7 +97,7 @@ class FipsSigner private constructor(
                     var opened: Wire? = null
                     withTimeoutOrNull(deadline - System.currentTimeMillis()) { opened = open() }
                     // An open that finished as the timeout fired is still used; call() then sees no time left.
-                    val wire = SendTracked(opened ?: throw FipsSignerException.Timeout())
+                    val wire = opened ?: throw FipsSignerException.Timeout()
                     val fresh = Nip46Session(wire, clientKey, signerPubkey)
                     val old = session
                     session = fresh
@@ -128,13 +128,12 @@ class FipsSigner private constructor(
             val left = deadline - System.currentTimeMillis()
             // Never send a request the app has already given up on: the signer would prompt for it or sign it.
             if (left <= 0) throw FipsSignerException.Timeout()
-            SendTracked.lastSendFailed.set(false)
             try {
                 return s.call(method, params, left.milliseconds)
-            } catch (e: FipsSignerException) {
+            } catch (e: FipsSignerException.Unreachable) {
                 // The socket was already gone but the session's reader hadn't seen it yet: the
                 // request never left, so a new stream and one more send can't sign it twice.
-                if (retried || !SendTracked.lastSendFailed.get()) throw e
+                if (retried || e.sent) throw e
                 retried = true
                 if (session === s) s.close()
             }
@@ -308,7 +307,7 @@ class FipsSigner private constructor(
                     delay(1000)
                 }
             }
-            val session = Nip46Session(SendTracked(wire), clientKey, link.signerPubkey)
+            val session = Nip46Session(wire, clientKey, link.signerPubkey)
             try {
                 val left = (deadline - System.currentTimeMillis()).coerceAtLeast(5000)
                 val answer = session.call("connect", listOf(link.signerPubkey, link.secret ?: ""), left.milliseconds, waking)
@@ -321,20 +320,5 @@ class FipsSigner private constructor(
             }
             return FipsSigner(session, link, path, onClose, clientKey.copyOf(), open)
         }
-    }
-}
-
-/**
- * Records on the calling thread whether this wire's last send left. Nip46Session.call
- * sends and then throws with no suspension in between, so the flag read right after
- * the throw belongs to that call.
- */
-private class SendTracked(private val inner: Wire) : Wire {
-    override val incoming get() = inner.incoming
-    override fun send(text: String): Boolean = inner.send(text).also { lastSendFailed.set(!it) }
-    override fun close() = inner.close()
-
-    companion object {
-        val lastSendFailed: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
     }
 }

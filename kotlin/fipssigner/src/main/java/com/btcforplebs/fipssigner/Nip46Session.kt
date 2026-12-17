@@ -69,7 +69,9 @@ internal class Nip46Session(
         pending[id] = answer
         val hint = onWaking?.let { cb -> scope.launch { delay(WAKING_HINT_MS); if (answer.isActive) cb() } }
         try {
-            if (!wire.send(frame)) throw closedWith ?: FipsSignerException.Unreachable("the connection is closed")
+            if (!wire.send(frame)) {
+                throw FipsSignerException.Unreachable((closedWith as? FipsSignerException.Unreachable)?.reason ?: "the connection is closed", sent = false)
+            }
             val raw = withTimeoutOrNull(timeout) { answer.await() } ?: throw FipsSignerException.Timeout()
             val o = JSONObject(raw)
             val error = o.optString("error", "")

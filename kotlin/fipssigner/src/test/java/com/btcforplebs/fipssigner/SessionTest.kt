@@ -1,6 +1,8 @@
 package com.btcforplebs.fipssigner
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -411,6 +413,46 @@ class SessionTest {
         assertEquals(1, opens.get())
         assertEquals(1, door.methods.count { it == "sign_event" })
         s.close()
+    }
+
+    /** Tron's case: on one thread, a request that left must never be resent because another call's send failed. */
+    @Test
+    fun aSentRequestIsNeverResentWhenAnotherCallsSendFails() {
+        val one = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            runBlocking(one.asCoroutineDispatcher()) {
+                val inner = FakeDoor()
+                var swallow = false
+                var dead = false
+                val door1 = object : Wire {
+                    override val incoming get() = inner.incoming
+                    override fun close() = inner.close()
+                    override fun send(text: String): Boolean = when {
+                        dead -> false
+                        swallow -> true // it left; the signer just hasn't answered yet
+                        else -> inner.send(text)
+                    }
+                }
+                val door2 = FakeDoor()
+                val opens = AtomicInteger()
+                val s = FipsSigner.connectOver(link, clientKey, 5.seconds, null, FipsTransport.BuiltIn, {}) {
+                    if (opens.incrementAndGet() == 1) door1 else door2
+                }
+                s.getPublicKey()
+                swallow = true
+                val y = async { runCatching { s.signEvent("""{"kind":1,"content":"once","tags":[]}""") } }
+                delay(100) // Y's sign_event is out on door1
+                dead = true
+                val peer = Hex.encode(Keys.xOnly(Hex.decode("77".repeat(32))))
+                s.nip44Encrypt(peer, "hi") // X: send fails, never left, goes once more on door2
+                val yr = y.await()
+                assertTrue("Y: ${yr.exceptionOrNull()}", yr.exceptionOrNull() is FipsSignerException.Unreachable)
+                assertEquals(listOf("nip44_encrypt"), door2.methods)
+                s.close()
+            }
+        } finally {
+            one.shutdown()
+        }
     }
 
     @Test
