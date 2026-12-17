@@ -1,0 +1,9 @@
+target/
+.build/
+*.so
+local.properties
+.gradle/
+build/
+.idea/
+.DS_Store
+.swiftpm/
